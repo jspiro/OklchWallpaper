@@ -1,0 +1,110 @@
+# OklchWallpaper
+
+A macOS wallpaper made of a 12 × 12 grid of flat colour cells, defined in
+OKLCH. It runs from a vivid day grid to a near-black night grid in 12
+variants, and comes in three files that differ in what makes macOS switch
+between them.
+
+## Build
+
+```sh
+./build.sh
+```
+
+This writes three files. Set one as the wallpaper in System Settings.
+
+| File | Switches on | Light and Dark options |
+|---|---|---|
+| `OklchWallpaper-appearance.heic` | light or dark mode (two grids) | work |
+| `OklchWallpaper-sun.heic` | the sun's position (12 grids) | work |
+| `OklchWallpaper-clock.heic` | local time (12 grids) | not tagged; macOS ignores them here |
+
+The appearance file is how Apple's current wallpapers work, and with
+appearance set to Auto it changes at sunset and sunrise.
+
+Requirements: macOS, Python 3 (standard library only), and a Swift
+toolchain. The first run downloads the
+[wallpapper](https://github.com/mczachurski/wallpapper) source (MIT),
+checks its SHA-256, and builds it into `.tools/`. It packs the PNGs and the
+schedule into the HEIC.
+
+## How the colours are chosen
+
+Columns are 12 hues 30° apart. Rows are evenly spaced lightness steps.
+
+- **Day grid.** Lightness runs from 1.05 to 0.15 at chroma 0.28. Most of
+  those colours are outside Display P3, so chroma is first pulled a quarter
+  of the way into range and each channel is then clipped. This keeps the
+  colours vivid while leaving every cell distinct.
+- **Night grid.** Lightness runs from 0.22 to 0.12. Chroma scales with
+  lightness, so each column is one tint fading to black and every colour is
+  inside Display P3. Each row has uniform lightness.
+- **In between.** The other ten variants are equal OKLab mixes of the two,
+  cell by cell.
+- **Lines.** A 1 px line separates cells. Its colour is the OKLab average of
+  the cells it divides, 0.22 darker by day and 0.08 lighter by night.
+
+## Schedules
+
+**Sun.** The day grid shows while the sun is above 15°. The variants then
+step 3° at a time down to 18° below the horizon, the darkest stays through the
+night, and the steps run in reverse at dawn. It needs Location Services. The
+sun bearings in the file assume latitude 40° on an equinox day.
+
+**Clock.** The variants switch at fixed local times:
+
+| Time | Variant |
+|---|---|
+| 08:00 to 16:00 | day grid |
+| 16:00 to 23:00 | one step darker every 42 minutes |
+| 23:00 to 05:00 | darkest grid |
+| 05:00 to 08:00 | one step lighter every 18 minutes |
+
+## What macOS does with these files
+
+Observed on macOS 27 with the files this project builds.
+
+- **One schedule kind per file.** macOS reads a file as appearance, sun or
+  clock. A file carrying both a clock schedule and an appearance tag behaves
+  as an appearance file, and the clock schedule is ignored.
+- **Light and Dark options.** They work in appearance and sun files. In a
+  clock file they both show the first image, so the clock file leaves the
+  tags out, and macOS then hides the two options.
+- **Where the stills sit.** In the appearance and sun files the day grid is
+  the first image and the darkest the second, as in Apple's own light and
+  dark wallpapers.
+- **Clock schedules do not wrap past midnight.** macOS shows the entry with
+  the latest time that is not after now. With nothing listed at 00:00 it
+  shows the first image from midnight until the earliest entry, so the
+  darkest grid is listed at both 23:00 and 00:00.
+- **Sun schedules follow the season.** The darkest grid arrives when the sun
+  is 18° below the horizon: about 6:30pm in late November and 9:30pm in late
+  June at latitude 40°. Use the clock file to pin it to an hour instead.
+- **Testing.** Changing the system clock moves both the clock and the sun
+  schedule. After rebuilding, select another wallpaper and then this one
+  again so macOS reads the new file.
+
+## Display fit
+
+The build sizes the wallpaper for the main display. It reads the size macOS
+draws at and the panel's own width, and rounds cell sizes up to the smallest
+step that lands on whole panel pixels, so cell edges stay sharp in a scaled
+display mode. Cells that overshoot are cut at the right and bottom edges.
+
+For example, a display running at 1800 × 1182 points draws at 3600 × 2364
+pixels on a 3024 px wide panel, an 84% downscale. Cell sizes are rounded to
+multiples of 25 px: columns are 300 px, rows are 200 px, and the bottom row
+is cut to 164 px.
+
+Pass `--width`, `--height` and `--snap` to `color-grid.py` to target another
+display. `color-grid.py --help` lists the options for single PNGs and the
+experiments that led here.
+
+## Limits
+
+- HEIC is a lossy format. The cells are flat, so the error is small: in a
+  test, 0.2% of pixels differed from the PNG by at most 3/255.
+- The sun schedule has not been checked across seasons or latitudes.
+- wallpapper 1.7.4 has two quirks the build works around: it records the
+  light and dark stills by position in its input list, and it needs clock
+  times stamped with the local UTC offset.
