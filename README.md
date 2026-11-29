@@ -23,10 +23,10 @@ The appearance file is how Apple's current wallpapers work, and with
 appearance set to Auto it changes at sunset and sunrise.
 
 Requirements: macOS, Python 3 (standard library only), and a Swift
-toolchain. The first run downloads the
-[wallpapper](https://github.com/mczachurski/wallpapper) source (MIT),
-checks its SHA-256, and builds it into `.tools/`. It packs the PNGs and the
-schedule into the HEIC.
+toolchain. [wallpapper](https://github.com/mczachurski/wallpapper) (MIT)
+packs the PNGs and the schedule into the HEIC. It is a git submodule in
+`vendor/wallpapper`, pinned to 1.7.4; the build fetches it if it is missing
+and compiles it there.
 
 ## How the colours are chosen
 

@@ -1,0 +1,3 @@
+[submodule "vendor/wallpapper"]
+	path = vendor/wallpapper
+	url = https://github.com/mczachurski/wallpapper
