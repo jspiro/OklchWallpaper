@@ -1,9 +1,10 @@
 # OklchWallpaper
 
-A macOS wallpaper made of a 12 × 12 grid of flat colour cells, defined in
-OKLCH. It runs from a vivid day grid to a near-black night grid in 12
-variants, and comes in three files that differ in what makes macOS switch
-between them.
+A macOS wallpaper made of a 36 × 32 grid of flat colour cells, defined in
+OKLCH. It comes in two designs, each running from a vivid day version to a
+near-black night version: the plain grid, and the grid with a grey mountain
+under a coloured sky. Each design comes in three files that differ in what
+makes macOS switch between its variants.
 
 ## Build
 
@@ -11,13 +12,17 @@ between them.
 ./build.sh
 ```
 
-This writes three files. Set one as the wallpaper in System Settings.
+This writes three files per design. Set one as the wallpaper in System
+Settings. The grid files are named as below; the mountain files are
+`OklchWallpaper-mountain-appearance.heic` and so on.
 
 | File | Switches on | Light and Dark options |
 |---|---|---|
-| `OklchWallpaper-appearance.heic` | light or dark mode (two grids) | work |
-| `OklchWallpaper-sun.heic` | the sun's position (12 grids) | work |
-| `OklchWallpaper-clock.heic` | local time (12 grids) | not tagged; macOS ignores them here |
+| `OklchWallpaper-appearance.heic` | light or dark mode (two variants) | work |
+| `OklchWallpaper-sun.heic` | the sun's position (all variants) | work |
+| `OklchWallpaper-clock.heic` | local time (all variants) | not tagged; macOS ignores them here |
+
+The grid has 12 variants and the mountain 13.
 
 The appearance file is how Apple's current wallpapers work, and with
 appearance set to Auto it changes at sunset and sunrise.
@@ -30,7 +35,7 @@ and compiles it there.
 
 ## How the colours are chosen
 
-Columns are 12 hues 30° apart. Rows are evenly spaced lightness steps.
+Columns are 36 hues 10° apart. Rows are 32 evenly spaced lightness steps.
 
 - **Day grid.** Lightness runs from 1.05 to 0.15 at chroma 0.28. Most of
   those colours are outside Display P3, so chroma is first pulled a quarter
@@ -44,38 +49,45 @@ Columns are 12 hues 30° apart. Rows are evenly spaced lightness steps.
 - **Lines.** A 1 px line separates cells. Its colour is the OKLab average of
   the cells it divides, 0.22 darker by day and 0.08 lighter by night.
 
-## Mountain variants
+## The mountain
 
-Two single images put a grey mountain under a coloured sky. Both start from
-the day grid and desaturate the lower cells of each column in place, so each
-grey keeps the lightness of the colour it replaces.
+The mountain design desaturates the cells under a skyline in place, so each
+grey keeps the lightness of the colour it replaces. The skyline was drawn on
+a 12 × 12 grid and is interpolated for finer grids. The series passes through
+five presets, with three equal OKLab mixes between each pair:
+
+| Preset | Grid | Sky |
+|---|---|---|
+| `mountain-day` | day grid | as the grid, lightest at the top |
+| `mountain-sunset` | day grid | the grid's rows upside down, darkest at the top |
+| `mountain-dusk` | night grid with its top row raised to 0.38 | upside down |
+| `mountain-night` | night grid with its top row raised to 0.30 | upside down |
+| `mountain-midnight` | night grid (0.22) | upside down |
+
+Raising the night grid's top row raises its chroma in proportion, which keeps
+its saturation. To render one preset as a PNG:
 
 ```sh
-python3 color-grid.py --preset mountain-day --output mountain-day.png
 python3 color-grid.py --preset mountain-sunset --output mountain-sunset.png
 ```
 
-- **mountain-day.** The sky is the day grid as it is, lightest at the top.
-- **mountain-sunset.** The sky takes the day grid's rows upside down, so it is
-  darkest at the top and brightest where it meets the mountain.
-
-They are not part of the dynamic wallpapers yet.
-
 ## Schedules
 
-**Sun.** The day grid shows while the sun is above 15°. The variants then
-step 3° at a time down to 18° below the horizon, the darkest stays through the
-night, and the steps run in reverse at dawn. It needs Location Services. The
+**Sun.** The day variant shows while the sun is above 15°. The variants then
+step evenly down to 18° below the horizon (3° at a time for the grid, 2.75°
+for the mountain), the darkest stays through the night, and the steps run in
+reverse at dawn. The mountain's sunset preset falls at about 7° above the
+horizon and its dusk preset just below it. It needs Location Services. The
 sun bearings in the file assume latitude 40° on an equinox day.
 
 **Clock.** The variants switch at fixed local times:
 
 | Time | Variant |
 |---|---|
-| 08:00 to 16:00 | day grid |
-| 16:00 to 23:00 | one step darker every 42 minutes |
-| 23:00 to 05:00 | darkest grid |
-| 05:00 to 08:00 | one step lighter every 18 minutes |
+| 08:00 to 16:00 | day variant |
+| 16:00 to 23:00 | one step darker every 42 minutes (mountain: 35) |
+| 23:00 to 05:00 | darkest variant |
+| 05:00 to 08:00 | one step lighter every 18 minutes (mountain: 15) |
 
 ## What macOS does with these files
 
@@ -110,8 +122,8 @@ display mode. Cells that overshoot are cut at the right and bottom edges.
 
 For example, a display running at 1800 × 1182 points draws at 3600 × 2364
 pixels on a 3024 px wide panel, an 84% downscale. Cell sizes are rounded to
-multiples of 25 px: columns are 300 px, rows are 200 px, and the bottom row
-is cut to 164 px.
+multiples of 25 px: columns are 100 px, rows are 75 px, and the bottom row
+is cut to 39 px.
 
 Pass `--width`, `--height` and `--snap` to `color-grid.py` to target another
 display. `color-grid.py --help` lists the options for single PNGs and the

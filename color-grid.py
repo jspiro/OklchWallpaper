@@ -3,16 +3,16 @@
 
 Columns step through hue, rows through lightness, at a fixed chroma. Colours
 outside Display P3 are clipped per channel, as in the source palette, after
---chroma-fit optionally pulls their chroma part-way into range. Twelve rows
-are spread evenly between --lightest and --darkest.
+--chroma-fit optionally pulls their chroma part-way into range. Rows are
+spread evenly between --lightest and --darkest.
 
-With --skyline the lower cells of each column are desaturated into a grey
-mountain under the coloured sky; the mountain-day and mountain-sunset presets
-use it.
+With --mountain or --skyline the lower cells of each column are desaturated
+into a grey mountain under the coloured sky; the mountain presets use it.
 
-With --series it writes evenly mixed variants from the day preset to the night
-preset, plus one wallpapper input file per schedule. macOS reads one schedule
-kind per HEIC (appearance, sun or clock), so each kind gets its own file.
+With --series it writes one of the named series: variants mixed evenly from
+one preset to the next, plus one wallpapper input file per schedule. macOS
+reads one schedule kind per HEIC (appearance, sun or clock), so each kind gets
+its own file.
 """
 
 import argparse
@@ -27,7 +27,8 @@ from functools import partial
 from pathlib import Path
 
 P3_PROFILE = Path("/System/Library/ColorSync/Profiles/Display P3.icc")
-ROWS = 12
+COLS = 36
+ROWS = 32
 GAMUT_TOLERANCE = 1e-4
 BLACK = bytes(3)
 DAY = {
@@ -40,20 +41,59 @@ DAY = {
     "lines": "shade",
     "line_drop": 0.22,
 }
+# Sky cells per column of the mountain as drawn on a 12 x 12 grid.
 MOUNTAIN_SKYLINE = [8, 5, 7, 8, 9, 8, 8, 7, 4, 4, 5, 7]
+MOUNTAIN_ROWS = 12
+NIGHT = {
+    "lightest": 0.22,
+    "darkest": 0.12,
+    "chroma": 0.0489,
+    "shades": True,
+    "flip": False,
+    "lines": "shade",
+    "line_drop": -0.08,
+}
+
+
+def night_mountain(lightest):
+    """Return the night grid with a mountain, its top row raised to lightest.
+
+    Chroma rises with the top row's lightness, which keeps the night grid's
+    saturation.
+    """
+    chroma = NIGHT["chroma"] * lightest / NIGHT["lightest"]
+    return {
+        **NIGHT,
+        "lightest": lightest,
+        "chroma": chroma,
+        "mountain": True,
+        "sky_flip": True,
+    }
+
+
 PRESETS = {
     "day": DAY,
-    "night": {
-        "lightest": 0.22,
-        "darkest": 0.12,
-        "chroma": 0.0489,
-        "shades": True,
-        "flip": False,
-        "lines": "shade",
-        "line_drop": -0.08,
-    },
-    "mountain-day": {**DAY, "skyline": MOUNTAIN_SKYLINE, "sky_flip": False},
-    "mountain-sunset": {**DAY, "skyline": MOUNTAIN_SKYLINE, "sky_flip": True},
+    "night": NIGHT,
+    "mountain-day": {**DAY, "mountain": True, "sky_flip": False},
+    "mountain-sunset": {**DAY, "mountain": True, "sky_flip": True},
+    "mountain-dusk": night_mountain(0.38),
+    "mountain-night": night_mountain(0.30),
+    "mountain-midnight": night_mountain(0.22),
+}
+# Per series: the presets it passes through, in order, and how many variants
+# it has. Each mountain preset is a variant: 13 puts three mixes between each.
+SERIES = {
+    "grid": (("day", "night"), 12),
+    "mountain": (
+        (
+            "mountain-day",
+            "mountain-sunset",
+            "mountain-dusk",
+            "mountain-night",
+            "mountain-midnight",
+        ),
+        13,
+    ),
 }
 # Day variant above the first, darkest below the last. 15 keeps a full day grid
 # in winter, when the sun stays under 30 degrees at mid-latitudes.
@@ -193,20 +233,37 @@ def desaturate(colour):
     return bytes(encode_channel(c) for c in linear)
 
 
-def add_mountain(args, rows):
+def mountain_skyline(cols, rows):
+    """Return MOUNTAIN_SKYLINE redrawn for a grid of cols by rows cells.
+
+    Depths are interpolated between the centres of the original columns, so a
+    finer grid gets smoother slopes.
+    """
+    last = len(MOUNTAIN_SKYLINE) - 1
+    skyline = []
+    for col in range(cols):
+        x = min(max((col + 0.5) * len(MOUNTAIN_SKYLINE) / cols - 0.5, 0), last)
+        left = min(int(x), last - 1)
+        near, far = MOUNTAIN_SKYLINE[left : left + 2]
+        depth = near + (far - near) * (x - left)
+        skyline.append(math.floor(depth * rows / MOUNTAIN_ROWS + 0.5))
+    return skyline
+
+
+def add_mountain(args, rows, skyline):
     """Return the rows with a grey mountain under a coloured sky.
 
-    args.skyline gives the number of sky cells at the top of each column. The
-    cells below them are desaturated in place. With args.sky_flip the sky takes
-    its colours from the grid upside down, so it is darkest at the top.
+    skyline gives the number of sky cells at the top of each column. The cells
+    below them are desaturated in place. With args.sky_flip the sky takes its
+    colours from the grid upside down, so it is darkest at the top.
     """
-    if len(args.skyline) != len(rows[0]):
+    if len(skyline) != len(rows[0]):
         raise SystemExit(f"The skyline needs {len(rows[0])} numbers, one per column.")
     sky = rows[::-1] if args.sky_flip else rows
     return [
         [
             above if r < depth else desaturate(cell)
-            for above, cell, depth in zip(sky_row, row, args.skyline)
+            for above, cell, depth in zip(sky_row, row, skyline)
         ]
         for r, (sky_row, row) in enumerate(zip(sky, rows))
     ]
@@ -217,7 +274,7 @@ def grid_colours(args):
     hues = [360 * col / args.cols for col in range(args.cols)]
     if args.mirror:
         hues.reverse()
-    lights = linspace(args.lightest, args.darkest, ROWS)
+    lights = linspace(args.lightest, args.darkest, args.rows)
     if args.shades:
         rows = shade_rows(args, hues, lights)
     else:
@@ -227,7 +284,10 @@ def grid_colours(args):
         ]
     if args.flip:
         rows.reverse()
-    return add_mountain(args, rows) if args.skyline else rows
+    skyline = args.skyline
+    if args.mountain:
+        skyline = mountain_skyline(args.cols, args.rows)
+    return add_mountain(args, rows, skyline) if skyline else rows
 
 
 def cell_size(extent, count, snap):
@@ -481,27 +541,36 @@ SCHEDULES = {
 }
 
 
+def series_tiles(args, presets, count):
+    """Yield count grids mixed evenly along a path through the presets."""
+    anchors = [preset_tiles(args, name) for name in presets]
+    for position in linspace(0, len(anchors) - 1, count):
+        start = min(int(position), len(anchors) - 2)
+        yield mix_tiles(anchors[start], anchors[start + 1], position - start)
+
+
 def write_series(args):
-    """Write evenly mixed day-to-night PNGs and a wallpapper file per schedule."""
-    day, night = preset_tiles(args, "day"), preset_tiles(args, "night")
-    args.series_dir.mkdir(parents=True, exist_ok=True)
-    names = [f"color-grid-{step:02d}.png" for step in range(args.series)]
-    for name, amount in zip(names, linspace(0, 1, args.series)):
-        grid = mix_tiles(day, night, amount)
+    """Write a named series as PNGs, with a wallpapper file per schedule."""
+    presets, count = SERIES[args.series]
+    folder = args.series_dir or Path("series") / args.series
+    folder.mkdir(parents=True, exist_ok=True)
+    names = [f"color-grid-{step:02d}.png" for step in range(count)]
+    for name, grid in zip(names, series_tiles(args, presets, count)):
         png = encode_png(grid, args.width, args.height, args.snap)
-        (args.series_dir / name).write_bytes(png)
+        (folder / name).write_bytes(png)
     for kind, schedule in SCHEDULES.items():
         entries = json.dumps(schedule(names), indent=2)
-        (args.series_dir / f"{kind}.json").write_text(entries)
+        (folder / f"{kind}.json").write_text(entries)
     kinds = ", ".join(SCHEDULES)
-    print(f"{args.series_dir}: {args.series} variants; schedules: {kinds}")
+    print(f"{folder}: {count} variants; schedules: {kinds}")
 
 
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--width", type=int, help="default: the main display")
     parser.add_argument("--height", type=int, help="default: the main display")
-    parser.add_argument("--cols", type=int, default=12, help="hue steps")
+    parser.add_argument("--cols", type=int, default=COLS, help="hue steps")
+    parser.add_argument("--rows", type=int, default=ROWS, help="lightness steps")
     parser.add_argument("--chroma", type=float, default=0.28)
     parser.add_argument(
         "--snap",
@@ -537,15 +606,20 @@ def parse_args():
     parser.add_argument("--flip", action="store_true", help="darkest row at the top")
     parser.add_argument("--mirror", action="store_true", help="reverse the hue order")
     parser.add_argument(
+        "--mountain",
+        action="store_true",
+        help="desaturate the cells under the built-in skyline into a grey mountain",
+    )
+    parser.add_argument(
         "--skyline",
         type=lambda text: [int(count) for count in text.split(",")],
-        help="sky cells at the top of each column, as comma-separated counts; "
-        "the cells below them become a grey mountain",
+        help="a skyline of your own: sky cells at the top of each column, as "
+        "comma-separated counts",
     )
     parser.add_argument(
         "--sky-flip",
         action="store_true",
-        help="with a skyline, colour the sky from the grid upside down",
+        help="over a mountain, colour the sky from the grid upside down",
     )
     parser.add_argument(
         "--preset",
@@ -555,10 +629,10 @@ def parse_args():
     parser.add_argument("--output", type=Path)
     parser.add_argument(
         "--series",
-        type=int,
-        help="write this many even mixes from the day preset to the night preset",
+        choices=tuple(SERIES),
+        help="write a series of evenly mixed variants with its schedule files",
     )
-    parser.add_argument("--series-dir", type=Path, default=Path("series"))
+    parser.add_argument("--series-dir", type=Path, help="default: series/NAME")
     return parser.parse_args()
 
 
