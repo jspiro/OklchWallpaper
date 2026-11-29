@@ -6,6 +6,10 @@ outside Display P3 are clipped per channel, as in the source palette, after
 --chroma-fit optionally pulls their chroma part-way into range. Twelve rows
 are spread evenly between --lightest and --darkest.
 
+With --skyline the lower cells of each column are desaturated into a grey
+mountain under the coloured sky; the mountain-day and mountain-sunset presets
+use it.
+
 With --series it writes evenly mixed variants from the day preset to the night
 preset, plus one wallpapper input file per schedule. macOS reads one schedule
 kind per HEIC (appearance, sun or clock), so each kind gets its own file.
@@ -26,17 +30,19 @@ P3_PROFILE = Path("/System/Library/ColorSync/Profiles/Display P3.icc")
 ROWS = 12
 GAMUT_TOLERANCE = 1e-4
 BLACK = bytes(3)
+DAY = {
+    "lightest": 1.05,
+    "darkest": 0.15,
+    "chroma": 0.28,
+    "chroma_fit": 0.25,
+    "shades": False,
+    "flip": False,
+    "lines": "shade",
+    "line_drop": 0.22,
+}
+MOUNTAIN_SKYLINE = [8, 5, 7, 8, 9, 8, 8, 7, 4, 4, 5, 7]
 PRESETS = {
-    "day": {
-        "lightest": 1.05,
-        "darkest": 0.15,
-        "chroma": 0.28,
-        "chroma_fit": 0.25,
-        "shades": False,
-        "flip": False,
-        "lines": "shade",
-        "line_drop": 0.22,
-    },
+    "day": DAY,
     "night": {
         "lightest": 0.22,
         "darkest": 0.12,
@@ -46,6 +52,8 @@ PRESETS = {
         "lines": "shade",
         "line_drop": -0.08,
     },
+    "mountain-day": {**DAY, "skyline": MOUNTAIN_SKYLINE, "sky_flip": False},
+    "mountain-sunset": {**DAY, "skyline": MOUNTAIN_SKYLINE, "sky_flip": True},
 }
 # Day variant above the first, darkest below the last. 15 keeps a full day grid
 # in winter, when the sun stays under 30 degrees at mid-latitudes.
@@ -178,6 +186,32 @@ def shade_rows(args, hues, lights):
     ]
 
 
+def desaturate(colour):
+    """Return the grey with the same OKLab lightness as a P3 colour."""
+    lightness = p3_to_oklab(colour)[0]
+    linear = oklab_to_linear_p3([lightness, 0.0, 0.0])
+    return bytes(encode_channel(c) for c in linear)
+
+
+def add_mountain(args, rows):
+    """Return the rows with a grey mountain under a coloured sky.
+
+    args.skyline gives the number of sky cells at the top of each column. The
+    cells below them are desaturated in place. With args.sky_flip the sky takes
+    its colours from the grid upside down, so it is darkest at the top.
+    """
+    if len(args.skyline) != len(rows[0]):
+        raise SystemExit(f"The skyline needs {len(rows[0])} numbers, one per column.")
+    sky = rows[::-1] if args.sky_flip else rows
+    return [
+        [
+            above if r < depth else desaturate(cell)
+            for above, cell, depth in zip(sky_row, row, args.skyline)
+        ]
+        for r, (sky_row, row) in enumerate(zip(sky, rows))
+    ]
+
+
 def grid_colours(args):
     """Return rows of P3 colours: hue across, lightness falling down."""
     hues = [360 * col / args.cols for col in range(args.cols)]
@@ -191,7 +225,9 @@ def grid_colours(args):
             [oklch_to_p3(light, args.chroma, hue, args.chroma_fit) for hue in hues]
             for light in lights
         ]
-    return rows[::-1] if args.flip else rows
+    if args.flip:
+        rows.reverse()
+    return add_mountain(args, rows) if args.skyline else rows
 
 
 def cell_size(extent, count, snap):
@@ -500,6 +536,22 @@ def parse_args():
     )
     parser.add_argument("--flip", action="store_true", help="darkest row at the top")
     parser.add_argument("--mirror", action="store_true", help="reverse the hue order")
+    parser.add_argument(
+        "--skyline",
+        type=lambda text: [int(count) for count in text.split(",")],
+        help="sky cells at the top of each column, as comma-separated counts; "
+        "the cells below them become a grey mountain",
+    )
+    parser.add_argument(
+        "--sky-flip",
+        action="store_true",
+        help="with a skyline, colour the sky from the grid upside down",
+    )
+    parser.add_argument(
+        "--preset",
+        choices=tuple(PRESETS),
+        help="render one of the named grids instead of the colour options",
+    )
     parser.add_argument("--output", type=Path)
     parser.add_argument(
         "--series",
@@ -517,7 +569,10 @@ def main():
         write_series(args)
         return
     output = args.output or Path(f"color-grid-{args.width}x{args.height}.png")
-    grid = tiles(grid_colours(args), line_style(args))
+    if args.preset:
+        grid = preset_tiles(args, args.preset)
+    else:
+        grid = tiles(grid_colours(args), line_style(args))
     output.write_bytes(encode_png(grid, args.width, args.height, args.snap))
     cell_w = cell_size(args.width, args.cols, args.snap)
     cell_h = cell_size(args.height, len(grid), args.snap)

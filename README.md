@@ -44,6 +44,23 @@ Columns are 12 hues 30° apart. Rows are evenly spaced lightness steps.
 - **Lines.** A 1 px line separates cells. Its colour is the OKLab average of
   the cells it divides, 0.22 darker by day and 0.08 lighter by night.
 
+## Mountain variants
+
+Two single images put a grey mountain under a coloured sky. Both start from
+the day grid and desaturate the lower cells of each column in place, so each
+grey keeps the lightness of the colour it replaces.
+
+```sh
+python3 color-grid.py --preset mountain-day --output mountain-day.png
+python3 color-grid.py --preset mountain-sunset --output mountain-sunset.png
+```
+
+- **mountain-day.** The sky is the day grid as it is, lightest at the top.
+- **mountain-sunset.** The sky takes the day grid's rows upside down, so it is
+  darkest at the top and brightest where it meets the mountain.
+
+They are not part of the dynamic wallpapers yet.
+
 ## Schedules
 
 **Sun.** The day grid shows while the sun is above 15°. The variants then
