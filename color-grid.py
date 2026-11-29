@@ -30,10 +30,12 @@ P3_PROFILE = Path("/System/Library/ColorSync/Profiles/Display P3.icc")
 COLS = 36
 ROWS = 32
 GAMUT_TOLERANCE = 1e-4
-BLACK = bytes(3)
+BLACK = (0.0, 0.0, 0.0)
+# The day grid's rows are the first ROWS of a ramp two rows longer that ends on
+# black, so it gets close to black without spending rows on it.
 DAY = {
     "lightest": 1.05,
-    "darkest": 0.15,
+    "darkest": 1.05 * 2 / (ROWS + 1),
     "chroma": 0.28,
     "chroma_fit": 0.25,
     "shades": False,
@@ -44,14 +46,15 @@ DAY = {
 # Sky cells per column of the mountain as drawn on a 12 x 12 grid.
 MOUNTAIN_SKYLINE = [8, 5, 7, 8, 9, 8, 8, 7, 4, 4, 5, 7]
 MOUNTAIN_ROWS = 12
+# The night grid ends on true black, which an OLED shows with its pixels off.
 NIGHT = {
     "lightest": 0.22,
-    "darkest": 0.12,
+    "darkest": 0.0,
     "chroma": 0.0489,
     "shades": True,
     "flip": False,
     "lines": "shade",
-    "line_drop": -0.08,
+    "line_drop": 0.08,
 }
 
 
@@ -80,10 +83,12 @@ PRESETS = {
     "mountain-night": night_mountain(0.30),
     "mountain-midnight": night_mountain(0.22),
 }
-# Per series: the presets it passes through, in order, and how many variants
-# it has. Each mountain preset is a variant: 13 puts three mixes between each.
+# Per series: the presets its path passes through, the number of evenly spaced
+# steps along that path, and how many of them, from the start, are variants.
+# 13 steps put three mixes between each pair of mountain presets; the mountain
+# stops one step short of mountain-midnight.
 SERIES = {
-    "grid": (("day", "night"), 12),
+    "grid": (("day", "night"), 12, 12),
     "mountain": (
         (
             "mountain-day",
@@ -93,6 +98,7 @@ SERIES = {
             "mountain-midnight",
         ),
         13,
+        12,
     ),
 }
 # Day variant above the first, darkest below the last. 15 keeps a full day grid
@@ -129,11 +135,20 @@ def dot(matrix, vector):
     return [sum(m * v for m, v in zip(row, vector)) for row in matrix]
 
 
+def clip(linear):
+    """Return a linear P3 colour with each channel limited to what P3 can show."""
+    return tuple(min(1.0, max(0.0, channel)) for channel in linear)
+
+
 def encode_channel(linear):
-    clipped = min(1.0, max(0.0, linear))
-    if clipped <= 0.0031308:
-        return round(255 * 12.92 * clipped)
-    return round(255 * (1.055 * clipped ** (1 / 2.4) - 0.055))
+    if linear <= 0.0031308:
+        return round(255 * 12.92 * linear)
+    return round(255 * (1.055 * linear ** (1 / 2.4) - 0.055))
+
+
+def encode(colour):
+    """Return a clipped linear P3 colour as 8-bit encoded bytes."""
+    return bytes(encode_channel(channel) for channel in colour)
 
 
 def oklab_to_linear_p3(lab):
@@ -148,16 +163,8 @@ def oklch_to_linear_p3(lightness, chroma, hue_degrees):
     )
 
 
-def decode_channel(value):
-    encoded = value / 255
-    if encoded <= 0.04045:
-        return encoded / 12.92
-    return ((encoded + 0.055) / 1.055) ** 2.4
-
-
 def p3_to_oklab(colour):
-    linear = [decode_channel(c) for c in colour]
-    lms = [max(0.0, value) ** (1 / 3) for value in dot(LINEAR_P3_TO_LMS, linear)]
+    lms = [max(0.0, value) ** (1 / 3) for value in dot(LINEAR_P3_TO_LMS, colour)]
     return dot(LMS_TO_OKLAB, lms)
 
 
@@ -165,8 +172,7 @@ def shade_line(drop, *cells):
     """Return the OKLab average of the given cells, drop darker (or lighter)."""
     labs = [p3_to_oklab(cell) for cell in cells]
     lightness, a, b = (sum(axis) / len(labs) for axis in zip(*labs))
-    linear = oklab_to_linear_p3((max(0.0, lightness - drop), a, b))
-    return bytes(encode_channel(c) for c in linear)
+    return clip(oklab_to_linear_p3((max(0.0, lightness - drop), a, b)))
 
 
 def black_line(*_cells):
@@ -192,7 +198,7 @@ def fit_chroma(lightness, chroma, hue_degrees):
 
 
 def oklch_to_p3(lightness, chroma, hue_degrees, chroma_fit=0.0):
-    """Convert to 8-bit P3, clipping whatever the display cannot show.
+    """Convert to linear P3, clipping whatever the display cannot show.
 
     chroma_fit moves chroma towards the largest displayable value first: 0
     leaves it alone, so channels clip; 1 removes the need to clip.
@@ -200,8 +206,7 @@ def oklch_to_p3(lightness, chroma, hue_degrees, chroma_fit=0.0):
     if chroma_fit:
         fitted = fit_chroma(lightness, chroma, hue_degrees)
         chroma += (fitted - chroma) * chroma_fit
-    linear = oklch_to_linear_p3(lightness, chroma, hue_degrees)
-    return bytes(encode_channel(c) for c in linear)
+    return clip(oklch_to_linear_p3(lightness, chroma, hue_degrees))
 
 
 def linspace(start, stop, count):
@@ -229,8 +234,7 @@ def shade_rows(args, hues, lights):
 def desaturate(colour):
     """Return the grey with the same OKLab lightness as a P3 colour."""
     lightness = p3_to_oklab(colour)[0]
-    linear = oklab_to_linear_p3([lightness, 0.0, 0.0])
-    return bytes(encode_channel(c) for c in linear)
+    return clip(oklab_to_linear_p3([lightness, 0.0, 0.0]))
 
 
 def mountain_skyline(cols, rows):
@@ -369,8 +373,7 @@ def mix_colour(start, end, amount):
     if amount in (0, 1):
         return end if amount else start
     labs = zip(p3_to_oklab(start), p3_to_oklab(end))
-    linear = oklab_to_linear_p3([a + (b - a) * amount for a, b in labs])
-    return bytes(encode_channel(c) for c in linear)
+    return clip(oklab_to_linear_p3([a + (b - a) * amount for a, b in labs]))
 
 
 def mix_tiles(start, end, amount):
@@ -413,6 +416,7 @@ def chunk(kind, data):
 
 
 def encode_png(grid, width, height, snap=1):
+    grid = [[tuple(encode(part) for part in tile) for tile in row] for row in grid]
     lines = scanlines(grid, width, height, snap)
     raw = b"".join(b"\x00" + line for line in lines)
     profile = b"Display P3\x00\x00" + zlib.compress(P3_PROFILE.read_bytes(), 9)
@@ -541,21 +545,21 @@ SCHEDULES = {
 }
 
 
-def series_tiles(args, presets, count):
-    """Yield count grids mixed evenly along a path through the presets."""
+def series_tiles(args, presets, steps, count):
+    """Yield the first count of steps grids spaced evenly along the presets' path."""
     anchors = [preset_tiles(args, name) for name in presets]
-    for position in linspace(0, len(anchors) - 1, count):
+    for position in linspace(0, len(anchors) - 1, steps)[:count]:
         start = min(int(position), len(anchors) - 2)
         yield mix_tiles(anchors[start], anchors[start + 1], position - start)
 
 
 def write_series(args):
     """Write a named series as PNGs, with a wallpapper file per schedule."""
-    presets, count = SERIES[args.series]
+    presets, steps, count = SERIES[args.series]
     folder = args.series_dir or Path("series") / args.series
     folder.mkdir(parents=True, exist_ok=True)
     names = [f"color-grid-{step:02d}.png" for step in range(count)]
-    for name, grid in zip(names, series_tiles(args, presets, count)):
+    for name, grid in zip(names, series_tiles(args, presets, steps, count)):
         png = encode_png(grid, args.width, args.height, args.snap)
         (folder / name).write_bytes(png)
     for kind, schedule in SCHEDULES.items():

@@ -6,6 +6,10 @@ near-black night version: the plain grid, and the grid with a grey mountain
 under a coloured sky. Each design comes in three files that differ in what
 makes macOS switch between its variants.
 
+| Grid | Mountain |
+|---|---|
+| ![The grid going from day to night and back](grid-day-night.png) | ![The mountain going from day to night and back](mountain-day-night.png) |
+
 ## Build
 
 ```sh
@@ -22,10 +26,14 @@ Settings. The grid files are named as below; the mountain files are
 | `OklchWallpaper-sun.heic` | the sun's position (all variants) | work |
 | `OklchWallpaper-clock.heic` | local time (all variants) | not tagged; macOS ignores them here |
 
-The grid has 12 variants and the mountain 13.
+Each design has 12 variants.
 
 The appearance file is how Apple's current wallpapers work, and with
 appearance set to Auto it changes at sunset and sunrise.
+
+To redraw the two animations above from the built variants, run
+`./animate.sh grid` and `./animate.sh mountain`. A second argument sets the
+frames per second (default 24). This needs `ffmpeg`.
 
 Requirements: macOS, Python 3 (standard library only), and a Swift
 toolchain. [wallpapper](https://github.com/mczachurski/wallpapper) (MIT)
@@ -37,24 +45,29 @@ and compiles it there.
 
 Columns are 36 hues 10° apart. Rows are 32 evenly spaced lightness steps.
 
-- **Day grid.** Lightness runs from 1.05 to 0.15 at chroma 0.28. Most of
+- **Day grid.** Lightness runs from 1.05 to 0.064 at chroma 0.28: the rows
+  are the first 32 of a 34-step ramp that would end on black. Most of
   those colours are outside Display P3, so chroma is first pulled a quarter
   of the way into range and each channel is then clipped. This keeps the
   colours vivid while leaving every cell distinct.
-- **Night grid.** Lightness runs from 0.22 to 0.12. Chroma scales with
-  lightness, so each column is one tint fading to black and every colour is
-  inside Display P3. Each row has uniform lightness.
+- **Night grid.** Lightness runs from 0.22 to 0. Chroma scales with
+  lightness, so each column is one tint fading to true black and every colour
+  is inside Display P3. Each row has uniform lightness. On an OLED display the
+  black rows are pixels switched off.
 - **In between.** The other ten variants are equal OKLab mixes of the two,
   cell by cell.
 - **Lines.** A 1 px line separates cells. Its colour is the OKLab average of
-  the cells it divides, 0.22 darker by day and 0.08 lighter by night.
+  the cells it divides, 0.22 darker by day and 0.08 darker by night, so
+  night lines vanish where the cells reach black.
 
 ## The mountain
 
 The mountain design desaturates the cells under a skyline in place, so each
 grey keeps the lightness of the colour it replaces. The skyline was drawn on
-a 12 × 12 grid and is interpolated for finer grids. The series passes through
-five presets, with three equal OKLab mixes between each pair:
+a 12 × 12 grid and is interpolated for finer grids. The series follows a path
+through five presets, with three equal OKLab mixes between each pair, and
+stops one step short of the last, so its darkest variant is the mix just
+before `mountain-midnight`:
 
 | Preset | Grid | Sky |
 |---|---|---|
@@ -74,10 +87,9 @@ python3 color-grid.py --preset mountain-sunset --output mountain-sunset.png
 ## Schedules
 
 **Sun.** The day variant shows while the sun is above 15°. The variants then
-step evenly down to 18° below the horizon (3° at a time for the grid, 2.75°
-for the mountain), the darkest stays through the night, and the steps run in
-reverse at dawn. The mountain's sunset preset falls at about 7° above the
-horizon and its dusk preset just below it. It needs Location Services. The
+step 3° at a time down to 18° below the horizon, the darkest stays through
+the night, and the steps run in reverse at dawn. The mountain's sunset preset
+falls at 6° above the horizon and its dusk preset at 3° below. It needs Location Services. The
 sun bearings in the file assume latitude 40° on an equinox day.
 
 **Clock.** The variants switch at fixed local times:
@@ -85,9 +97,9 @@ sun bearings in the file assume latitude 40° on an equinox day.
 | Time | Variant |
 |---|---|
 | 08:00 to 16:00 | day variant |
-| 16:00 to 23:00 | one step darker every 42 minutes (mountain: 35) |
+| 16:00 to 23:00 | one step darker every 42 minutes |
 | 23:00 to 05:00 | darkest variant |
-| 05:00 to 08:00 | one step lighter every 18 minutes (mountain: 15) |
+| 05:00 to 08:00 | one step lighter every 18 minutes |
 
 ## What macOS does with these files
 
