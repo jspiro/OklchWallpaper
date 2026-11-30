@@ -2,13 +2,31 @@
 # Build the wallpapers: render each series of variants, then pack it with
 # wallpapper, once per schedule (appearance, sun, clock).
 #
-# wallpapper is a submodule built from source because its Homebrew formula no
-# longer installs on current Homebrew.
+# wallpapper comes from Homebrew (the mczachurski/wallpapper tap). Without
+# Homebrew, the build compiles the same version from the vendor/wallpapper
+# submodule.
 set -eu
 cd "$(dirname "$0")"
 
+formula=mczachurski/wallpapper/wallpapper
 source_dir=vendor/wallpapper
-tool=$PWD/$source_dir/.build/release/wallpapper
+
+# Print the path of the wallpapper to pack with, installing or building it
+# if it is missing.
+find_tool() {
+	if ! command -v wallpapper >/dev/null && command -v brew >/dev/null; then
+		brew install "$formula" >&2 ||
+			echo "brew install failed; building $source_dir instead" >&2
+	fi
+	if command -v wallpapper; then
+		return
+	fi
+	if [ ! -f "$source_dir/Package.swift" ]; then
+		git submodule update --init "$source_dir" >&2
+	fi
+	swift build --configuration release --package-path "$source_dir" >&2
+	echo "$PWD/$source_dir/.build/release/wallpapper"
+}
 
 # Render the series named $1 and pack it into wallpapers/$2-SCHEDULE.heic.
 build_series() {
@@ -20,10 +38,8 @@ build_series() {
 	done
 }
 
-if [ ! -f "$source_dir/Package.swift" ]; then
-	git submodule update --init "$source_dir"
-fi
-swift build --configuration release --package-path "$source_dir"
+tool=$(find_tool)
+echo "Packing with $tool"
 mkdir -p wallpapers
 
 build_series grid OklchWallpaper

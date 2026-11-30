@@ -22,7 +22,6 @@ import re
 import struct
 import subprocess
 import zlib
-from datetime import datetime
 from functools import partial
 from pathlib import Path
 
@@ -455,19 +454,12 @@ def sun_azimuth(altitude, evening):
 
 
 def flag_stills(entries, day, night):
-    """Put the day and night files first and flag them as the light and dark stills.
-
-    wallpapper stores images in order of first use but records each still by
-    its entry's position, so the two numberings only agree when the flagged
-    entries come first. Light at image 0 and dark at image 1 is also what
-    Apple's own light and dark wallpapers use.
-    """
+    """Flag the day and night files as the light and dark stills."""
     light = next(entry for entry in entries if entry["fileName"] == day)
     dark = next(entry for entry in entries if entry["fileName"] == night)
-    rest = [entry for entry in entries if entry is not light and entry is not dark]
     light.update(isPrimary=True, isForLight=True)
     dark.update(isForDark=True)
-    return [light, dark, *rest]
+    return entries
 
 
 def sun_schedule(names):
@@ -489,18 +481,9 @@ def sun_schedule(names):
 
 
 def clock_time(hours):
-    """Return today's local time at a decimal hour, in wallpapper's format.
-
-    wallpapper reads the hour back in the local time zone, so the stamp
-    carries the local offset; a UTC stamp would shift every switch time.
-    """
+    """Return a decimal hour as a local time, in wallpapper's HH:MM:SS format."""
     minutes = round(hours * 60)
-    moment = (
-        datetime.now()
-        .astimezone()
-        .replace(hour=minutes // 60, minute=minutes % 60, second=0, microsecond=0)
-    )
-    return moment.strftime("%Y-%m-%dT%H:%M:%S%z")
+    return f"{minutes // 60:02d}:{minutes % 60:02d}:00"
 
 
 def clock_schedule(names):
@@ -510,8 +493,11 @@ def clock_schedule(names):
     wrap past midnight: with nothing listed at 00:00 it shows the first image
     until the earliest entry. So the darkest file is listed again at 00:00.
 
-    No stills are flagged. macOS ignores them in a clock file and shows the
-    first image for both; without them it hides the Light and Dark options.
+    No stills are flagged, so macOS hides the Light and Dark options. A clock
+    file cannot carry them: inside the clock tag they make macOS show the
+    first image at every hour, and in an appearance tag of their own macOS
+    follows the appearance and ignores the clock. Reported to Apple as
+    FB25787943; flag the stills here once that is fixed.
     """
     steps = len(names) - 1
     dawn = zip(names[-2::-1], linspace(*DAWN_HOURS, steps))

@@ -20,11 +20,19 @@ This sizes the wallpapers for the main display and writes six files to
 | `OklchWallpaper-sun.heic` | the sun's position (all variants) | work |
 | `OklchWallpaper-clock.heic` | local time (all variants) | not tagged; macOS ignores them here |
 
-Requirements: macOS, Python 3 (standard library only), and a Swift
-toolchain. [wallpapper](https://github.com/mczachurski/wallpapper) (MIT)
-packs the PNGs and the schedule into the HEIC. It is a git submodule in
-`vendor/wallpapper`, pinned to 1.7.4; the build fetches it if it is missing
-and compiles it there.
+Requirements: macOS, Python 3 (standard library only), and
+[wallpapper](https://github.com/mczachurski/wallpapper) (MIT), which packs
+the PNGs and the schedule into the HEIC. The build uses the `wallpapper` on
+your `PATH`, and installs it with Homebrew if it is missing:
+
+```sh
+brew tap mczachurski/wallpapper
+brew install wallpapper
+```
+
+Without Homebrew, the build compiles the git submodule in
+`vendor/wallpapper` instead, which needs a Swift toolchain. The submodule
+is pinned to 1.9.0, the version the tap installs.
 
 | Path | Holds |
 |---|---|
@@ -33,7 +41,7 @@ and compiles it there.
 | `animate.sh` | redraws the main README's animations |
 | `wallpapers/` | the built wallpapers |
 | `images/` | the animations |
-| `vendor/wallpapper` | the packer, as a submodule |
+| `vendor/wallpapper` | the packer, as a submodule, for building without Homebrew |
 
 To render one preset as a PNG:
 
@@ -52,12 +60,17 @@ Observed on macOS 27 with the files this project builds.
 - **One schedule kind per file.** macOS reads a file as appearance, sun or
   clock. A file carrying both a clock schedule and an appearance tag behaves
   as an appearance file, and the clock schedule is ignored.
-- **Light and Dark options.** They work in appearance and sun files. In a
-  clock file they both show the first image, so the clock file leaves the
-  tags out, and macOS then hides the two options.
-- **Where the stills sit.** In the appearance and sun files the day grid is
-  the first image and the darkest the second, as in Apple's own light and
-  dark wallpapers.
+- **Light and Dark options.** They work in appearance and sun files. A
+  clock file cannot offer them. With the stills inside its `h24` tag, where
+  a sun file keeps them in `solar`, macOS shows the first image at every
+  hour and for both options. With the stills in a separate `apr` tag it
+  follows the appearance and ignores the clock. So the clock file leaves
+  them out, and macOS then hides the two options. Reported to Apple as
+  FB25787943; once that is fixed the clock file can flag its stills too.
+- **Where the stills sit.** In the appearance file the day grid is the first
+  image and the darkest the second, as in Apple's own light and dark
+  wallpapers. In the sun file the images run from day to darkest, and the
+  file names the first and last as the light and dark stills.
 - **Clock schedules do not wrap past midnight.** macOS shows the entry with
   the latest time that is not after now. With nothing listed at 00:00 it
   shows the first image from midnight until the earliest entry, so the
@@ -90,6 +103,5 @@ and the experiments that led here.
 - HEIC is a lossy format. The cells are flat, so the error is small: in a
   test, 0.2% of pixels differed from the PNG by at most 3/255.
 - The sun schedule has not been checked across seasons or latitudes.
-- wallpapper 1.7.4 has two quirks the build works around: it records the
-  light and dark stills by position in its input list, and it needs clock
-  times stamped with the local UTC offset.
+- The build needs wallpapper 1.9.0 or later: older versions reject the
+  `HH:MM:SS` clock times it writes.
